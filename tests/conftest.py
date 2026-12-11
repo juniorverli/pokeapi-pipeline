@@ -29,10 +29,10 @@ def fake_api(_fake_api_server):
 
 @pytest.fixture(scope="session")
 def s3_endpoint():
-    """An S3-compatible endpoint: MinIO if configured, otherwise moto.
+    """An S3-compatible endpoint: a real server (RustFS in CI) if configured, otherwise moto.
 
     CI points `POKEAPI_TEST_S3_ENDPOINT` (with `POKEAPI_TEST_S3_KEY` and
-    `POKEAPI_TEST_S3_SECRET`) at a real MinIO container. Locally the tests fall
+    `POKEAPI_TEST_S3_SECRET`) at a real RustFS container. Locally the tests fall
     back to moto's in-process S3 server, so no Docker is needed.
     """
     endpoint = os.getenv("POKEAPI_TEST_S3_ENDPOINT")
@@ -41,7 +41,7 @@ def s3_endpoint():
             "endpoint": endpoint,
             "key": os.environ["POKEAPI_TEST_S3_KEY"],
             "secret": os.environ["POKEAPI_TEST_S3_SECRET"],
-            "backend": "minio",
+            "backend": "s3-server",
         }
         return
     from moto.server import ThreadedMotoServer
@@ -89,7 +89,7 @@ def s3_bucket(s3_endpoint):
 
     yield f"s3://{bucket}", credentials, dataset_config
 
-    # Leave the endpoint clean (matters for a long-lived MinIO).
+    # Leave the endpoint clean (matters for a long-lived server).
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
         for obj in page.get("Contents", []):
             client.delete_object(Bucket=bucket, Key=obj["Key"])

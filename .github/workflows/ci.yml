@@ -13,8 +13,24 @@ jobs:
     runs-on: ubuntu-latest
     env:
       POKEAPI_TEST_S3_ENDPOINT: http://localhost:9000
-      POKEAPI_TEST_S3_KEY: minioadmin
-      POKEAPI_TEST_S3_SECRET: minioadmin
+      POKEAPI_TEST_S3_KEY: rustfslocal
+      POKEAPI_TEST_S3_SECRET: rustfslocal
+    services:
+      # Real S3 server for the integration tests. Keep the tag in step with
+      # docker-compose.yml. The job waits for the health check before starting.
+      rustfs:
+        image: rustfs/rustfs:1.0.7
+        env:
+          RUSTFS_ACCESS_KEY: rustfslocal
+          RUSTFS_SECRET_KEY: rustfslocal
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:9000/health"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 5s
     steps:
       - uses: actions/checkout@v7
 
@@ -24,20 +40,6 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --locked
-
-      # A GitHub service container cannot pass a command to the image, and
-      # MinIO needs `server /data`, so it is started with docker run instead.
-      - name: Start MinIO
-        run: |
-          docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-            cgr.dev/chainguard/minio:latest server /data
-          for i in $(seq 1 30); do
-            curl -fsS http://localhost:9000/minio/health/ready && exit 0
-            sleep 1
-          done
-          docker logs minio
-          exit 1
 
       - name: Run tests
         run: uv run pytest

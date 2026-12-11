@@ -33,5 +33,5 @@ def test_notebook_answers_the_questions_and_hides_local_details(notebook):
     text = NOTEBOOK.read_text()
     for marker in ("evolution_pairs", "type_advantage", "erDiagram"):
         assert marker in text
-    for private in ("/home/", "minioadmin", "localhost"):
+    for private in ("/home/", "rustfslocal", "localhost"):
         assert private not in text

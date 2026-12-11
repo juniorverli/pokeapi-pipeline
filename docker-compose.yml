@@ -1,44 +1,50 @@
-# Local setup: MinIO (S3-compatible object store) + the ingestion job.
+# Local setup: RustFS (S3-compatible object store) + the ingestion job.
 #
-#   docker compose up -d                 start MinIO and create the bucket
+#   docker compose up -d                 start RustFS and create the bucket
 #   docker compose run --rm ingest       full run (about 1,350 Pokemon, 540 chains)
 #   POKEAPI_LIMIT=20 docker compose run --rm ingest    small subset
 #
-# MinIO console: http://localhost:9001   S3 API: http://localhost:9000
-# Set MINIO_API_PORT / MINIO_CONSOLE_PORT if those host ports are taken.
-# The credentials below are local defaults. Override them with a .env file.
+# RustFS console: http://localhost:9001   S3 API: http://localhost:9000
+# Set RUSTFS_API_PORT / RUSTFS_CONSOLE_PORT if those host ports are taken.
+# The credentials below are local-only defaults, not secrets. Override them
+# with a .env file; never reuse them anywhere reachable from a network.
 
 name: pokeapi-pipeline
 
-x-minio-credentials: &minio-credentials
-  MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+# One pinned version for the server and for the bucket-creation step (the
+# image ships the `rc` CLI). CI pins the same tag.
+x-rustfs-image: &rustfs-image rustfs/rustfs:1.0.7
 
 services:
-  minio:
-    # The upstream minio/minio images are no longer published; this is the
-    # Chainguard build of MinIO from source (it only offers a `latest` tag).
-    image: cgr.dev/chainguard/minio:latest
-    command: server /data --console-address ":9001"
+  rustfs:
+    image: *rustfs-image
     environment:
-      <<: *minio-credentials
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfslocal}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfslocal}
     ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "${RUSTFS_API_PORT:-9000}:9000"
+      - "${RUSTFS_CONSOLE_PORT:-9001}:9001"
     volumes:
-      - minio-data:/data
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
 
-  # One-shot: create the bucket, then exit. The image has no shell, so the mc
-  # alias is passed through MC_HOST_<alias>; `on-failure` retries until MinIO
-  # accepts connections.
+  # One-shot: create the bucket, then exit. `rc` is the RustFS CLI bundled in
+  # the server image; the alias is passed through RC_HOST_<alias>.
   createbucket:
-    image: cgr.dev/chainguard/minio-client:latest
+    image: *rustfs-image
     depends_on:
-      - minio
+      rustfs:
+        condition: service_healthy
     restart: on-failure
     environment:
-      MC_HOST_lake: http://${MINIO_ROOT_USER:-minioadmin}:${MINIO_ROOT_PASSWORD:-minioadmin}@minio:9000
-    command: mb --ignore-existing lake/${S3_BUCKET:-pokeapi-pipeline}
+      RC_HOST_lake: http://${RUSTFS_ACCESS_KEY:-rustfslocal}:${RUSTFS_SECRET_KEY:-rustfslocal}@rustfs:9000
+    entrypoint: ["/usr/bin/rc"]
+    command: ["bucket", "create", "lake/${S3_BUCKET:-pokeapi-pipeline}", "--ignore-existing"]
 
   ingest:
     build: .
@@ -48,14 +54,14 @@ services:
         condition: service_completed_successfully
     environment:
       DESTINATION__FILESYSTEM__BUCKET_URL: s3://${S3_BUCKET:-pokeapi-pipeline}
-      DESTINATION__FILESYSTEM__CREDENTIALS__ENDPOINT_URL: http://minio:9000
+      DESTINATION__FILESYSTEM__CREDENTIALS__ENDPOINT_URL: http://rustfs:9000
       DESTINATION__FILESYSTEM__CREDENTIALS__REGION_NAME: us-east-1
-      DESTINATION__FILESYSTEM__CREDENTIALS__AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      DESTINATION__FILESYSTEM__CREDENTIALS__AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      DESTINATION__FILESYSTEM__CREDENTIALS__AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:-rustfslocal}
+      DESTINATION__FILESYSTEM__CREDENTIALS__AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:-rustfslocal}
       POKEAPI_LIMIT: ${POKEAPI_LIMIT:-}
     volumes:
       - pokeapi-cache:/cache  # HTTP response cache: reruns do not hit the API again
 
 volumes:
-  minio-data:
+  rustfs-data:
   pokeapi-cache:
