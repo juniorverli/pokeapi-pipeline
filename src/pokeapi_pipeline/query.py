@@ -10,8 +10,8 @@
     ``moves``, ``stats``, ``evolution`` and ``type_advantage``. These are plain
     SQL over ``raw.*``; see ``MODEL_SQL`` and ``evolution_pairs_sql``.
 
-The same code reads from S3-compatible storage (MinIO, through DuckDB's
-``httpfs``) or from a local directory, which the tests use.
+The same code reads from S3-compatible storage (RustFS in the compose setup,
+through DuckDB's ``httpfs``) or from a local directory, which the tests use.
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def _configure_s3(con: duckdb.DuckDBPyConnection, cfg: DatasetConfig) -> None:
         url = urlparse(cfg.endpoint_url)
         options += [
             f"ENDPOINT {_lit(url.netloc)}",
-            "URL_STYLE 'path'",  # MinIO serves buckets as /bucket/key
+            "URL_STYLE 'path'",  # S3-compatible servers serve /bucket/key, not bucket.host
             f"USE_SSL {'true' if url.scheme == 'https' else 'false'}",
         ]
     con.execute(f"CREATE OR REPLACE SECRET pokeapi_s3 ({', '.join(options)})")

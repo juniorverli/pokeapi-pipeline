@@ -1,7 +1,7 @@
 """End-to-end: fake PokeAPI -> dlt -> Parquet -> DuckDB views and SQL.
 
 Each test runs the real pipeline against a local filesystem destination and
-against an S3-compatible bucket (MinIO in CI, moto locally), then queries the
+against an S3-compatible bucket (RustFS in CI, moto locally), then queries the
 result through the same DuckDB module the notebook uses.
 """
 

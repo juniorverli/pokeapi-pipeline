@@ -1,6 +1,6 @@
 # pokeapi-pipeline
 
-A small data pipeline for the PokéAPI: dlt extracts and normalises the API into Parquet on MinIO, and DuckDB queries it from a notebook.
+A small data pipeline for the PokéAPI: dlt extracts and normalises the API into Parquet on RustFS (S3-compatible object storage), and DuckDB queries it from a notebook.
 
 ## Why
 
@@ -16,7 +16,7 @@ flowchart LR
     subgraph ingest["Ingestion (Docker, uv)"]
         dlt["dlt<br/>extract + normalise"]
     end
-    subgraph storage["MinIO (S3)"]
+    subgraph storage["RustFS (S3)"]
         parquet[("Parquet<br/>one folder per table")]
     end
     subgraph query["Query layer (Python)"]
@@ -32,8 +32,8 @@ flowchart LR
 
 - **Extraction.** dlt's REST client reads each paginated list, and a `@dlt.transformer` fetches the detail document of every item. Requests go through a cached session with retries, and detail calls run in a pool of four threads.
 - **Normalisation.** dlt unnests the JSON into tables: `pokemon`, `pokemon__moves`, `pokemon__moves__version_group_details`, `pokemon__stats`, `pokemon__types`, and so on.
-- **Storage.** The dlt filesystem destination writes Parquet to a MinIO bucket, one folder per table.
-- **Query.** [`query.py`](src/pokeapi_pipeline/query.py) opens DuckDB with `httpfs` configured for MinIO and creates views: `raw.*` for the dlt tables, and a relational model on top (`pokemon`, `types`, `moves`, `stats`, `evolution`, `type_advantage`).
+- **Storage.** The dlt filesystem destination writes Parquet to a RustFS bucket, one folder per table.
+- **Query.** [`query.py`](src/pokeapi_pipeline/query.py) opens DuckDB with `httpfs` configured for a path-style S3 endpoint and creates views: `raw.*` for the dlt tables, and a relational model on top (`pokemon`, `types`, `moves`, `stats`, `evolution`, `type_advantage`).
 - **Presentation.** [`notebooks/pokemon_analysis.ipynb`](notebooks/pokemon_analysis.ipynb) tells the story and answers the questions in SQL.
 
 ## Quickstart
@@ -44,7 +44,7 @@ You need [uv](https://docs.astral.sh/uv/) and Docker with Compose.
 # 1. Local credentials for the notebook (the defaults match docker-compose.yml)
 cp .dlt/secrets.toml.example .dlt/secrets.toml
 
-# 2. Start MinIO and create the bucket
+# 2. Start RustFS and create the bucket
 docker compose up -d
 
 # 3. Run the ingestion in a container
@@ -56,7 +56,7 @@ uv sync
 uv run jupyter lab notebooks/pokemon_analysis.ipynb
 ```
 
-A full run makes about 1,900 requests and took about four and a half minutes on a cold cache. The responses are cached in a Docker volume, so a rerun is much faster and does not call the API again. The MinIO console is at http://localhost:9001.
+A full run makes about 1,900 requests and took about four and a half minutes on a cold cache. The responses are cached in a Docker volume, so a rerun is much faster and does not call the API again. The RustFS console is at http://localhost:9001.
 
 Without Docker, the ingestion also runs on the host, with a local folder as the destination:
 
@@ -65,7 +65,7 @@ export DESTINATION__FILESYSTEM__BUCKET_URL=/absolute/path/to/data
 uv run pokeapi-ingest --limit 20
 ```
 
-The notebook reads from the same location, because both sides use the same dlt configuration (`.dlt/config.toml`, `.dlt/secrets.toml` or `DESTINATION__FILESYSTEM__*` environment variables). If port 9000 is already in use, set `MINIO_API_PORT` and `MINIO_CONSOLE_PORT` for compose and change `endpoint_url` in `.dlt/secrets.toml` to match.
+The notebook reads from the same location, because both sides use the same dlt configuration (`.dlt/config.toml`, `.dlt/secrets.toml` or `DESTINATION__FILESYSTEM__*` environment variables). If port 9000 is already in use, set `RUSTFS_API_PORT` and `RUSTFS_CONSOLE_PORT` for compose and change `endpoint_url` in `.dlt/secrets.toml` to match.
 
 ## Results
 
@@ -102,7 +102,7 @@ Question 5 lists the top seven values, with ties kept (nine rows in the notebook
 │   ├── config.toml        non-secret dlt config
 │   └── secrets.toml.example
 ├── Dockerfile             ingestion image (uv)
-├── docker-compose.yml     MinIO, bucket creation, ingestion
+├── docker-compose.yml     RustFS, bucket creation, ingestion
 └── .github/workflows/ci.yml
 ```
 
@@ -112,7 +112,7 @@ Question 5 lists the top seven values, with ties kept (nine rows in the notebook
 
 **No dbt.** After dlt, the "transformations" are seven views, one of which stacks the evolution tables. That is about a hundred lines of SQL in one module, covered by tests. A dbt project would add a second tool, a profile and a build step for logic that fits on one screen. If the model grew to dozens of tables or needed documentation and lineage, dbt (with `dbt-duckdb`) would be the next step.
 
-**No Spark.** The whole dataset is about 17 MiB of Parquet. DuckDB reads it from MinIO in well under a second per query on a laptop.
+**No Spark.** The whole dataset is about 17 MiB of Parquet. DuckDB reads it from RustFS in well under a second per query on a laptop.
 
 **Write disposition is `replace`, with a primary key.** The plain Parquet filesystem destination in dlt supports `append` and `replace` but not `merge` (that needs Delta or Iceberg tables). Each run replaces the files of every table, so reruns never duplicate rows, and the tests check that primary keys are unique and that counts do not change on a second run. The consequence is that every run is a full refresh, not incremental. The HTTP cache keeps that cheap: responses are cached for 30 days, so delete `.cache/` (or the `pokeapi-cache` volume) to force fresh data.
 
@@ -122,12 +122,12 @@ Question 5 lists the top seven values, with ties kept (nine rows in the notebook
 
 **Evolution chains are joined by species.** Chains reference species names, but the default Pokémon of a species can have a different name (`wormadam` and `wormadam-plant`). The 2022 notebook joined on name and lost these.
 
-**MinIO image.** The upstream `minio/minio` images are no longer published to the public registries, so compose uses the Chainguard build of MinIO, which only offers a `latest` tag. The credentials in `docker-compose.yml` are local defaults for development.
+**RustFS for object storage.** MinIO's community edition went into maintenance mode in December 2025 and stopped publishing images and binaries, so it can no longer be pinned reliably. RustFS is Apache-2.0, S3-compatible and used in Apache Polaris' official getting-started guides. Compose and CI pin the exact image `rustfs/rustfs:1.0.7`, never `latest`; bump both together. The same image provides the `rc` CLI that creates the bucket, so no second image is needed. The credentials in `docker-compose.yml` (`rustfslocal`) are local-only defaults for development; override them with a `.env` file, and do not expose the ports beyond localhost.
 
 **Other limits.**
 - The views are not materialised. DuckDB reads Parquet on every query, which is fine at this size.
 - The notebook's "what the API returns" section calls the API directly, through the cached session. The rest only reads from object storage.
-- The notebook was executed against MinIO (Podman, not Docker, on the machine where it was built), and CI runs the tests against a MinIO container.
+- The notebook was executed against RustFS 1.0.7 (Podman, not Docker, on the machine where it was built), and CI runs the tests against a RustFS container.
 
 ## Tests
 
@@ -138,10 +138,10 @@ uv run pytest
 
 - **Unit tests** (`tests/test_source_unit.py`) cover the source with mocked HTTP: pagination, the limit, the cleanup functions, the response cache and the evolution SQL generator.
 - **Integration tests** (`tests/test_integration.py`) run the real pipeline on a fake local PokéAPI built from trimmed real responses (`tests/fixtures/pokeapi.json`). Each test runs twice, once with a local folder and once with an S3 bucket. They check the Parquet tables, child tables, unique primary keys, idempotent reruns, retry after a 503, the model views, the evolution pairs and the type chart.
-- **S3 backend.** In CI, the tests use a MinIO container. Locally, with nothing configured, they use [moto](https://github.com/getmoto/moto)'s S3 server, so no Docker is needed. To point them at your own MinIO, set `POKEAPI_TEST_S3_ENDPOINT`, `POKEAPI_TEST_S3_KEY` and `POKEAPI_TEST_S3_SECRET`.
+- **S3 backend.** In CI, the tests use a RustFS container. Locally, with nothing configured, they use [moto](https://github.com/getmoto/moto)'s S3 server, so no Docker is needed. To point them at your own RustFS (or any S3-compatible server), set `POKEAPI_TEST_S3_ENDPOINT`, `POKEAPI_TEST_S3_KEY` and `POKEAPI_TEST_S3_SECRET`.
 - **Notebook check** (`tests/test_notebook.py`) verifies that the committed notebook has outputs, ran in order and has no errors.
 
-CI (`.github/workflows/ci.yml`) runs `uv sync --locked` and `uv run pytest` with MinIO, and builds the ingestion image.
+CI (`.github/workflows/ci.yml`) runs `uv sync --locked` and `uv run pytest` against a RustFS service container, and builds the ingestion image.
 
 ## License
 
