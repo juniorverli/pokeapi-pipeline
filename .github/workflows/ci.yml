@@ -49,6 +49,6 @@ jobs:
       - name: Validate compose file
         run: docker compose config --quiet
       - name: Build ingestion image
-        run: docker build -t pokeapi-lakehouse-ingest .
+        run: docker build -t pokeapi-pipeline-ingest .
       - name: Smoke test the image
-        run: docker run --rm pokeapi-lakehouse-ingest --help
+        run: docker run --rm pokeapi-pipeline-ingest --help

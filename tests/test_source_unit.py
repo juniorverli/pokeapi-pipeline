@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 import responses
 
-from pokeapi_lakehouse.ingest import parse_limit
-from pokeapi_lakehouse.lakehouse import evolution_pairs_sql
-from pokeapi_lakehouse.source import (
+from pokeapi_pipeline.ingest import parse_limit
+from pokeapi_pipeline.query import evolution_pairs_sql
+from pokeapi_pipeline.source import (
     BASE_URL,
     build_session,
     pokeapi_source,

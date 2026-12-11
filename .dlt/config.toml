@@ -9,4 +9,4 @@
 workers = 4
 
 [destination.filesystem]
-bucket_url = "s3://pokeapi-lakehouse"
+bucket_url = "s3://pokeapi-pipeline"

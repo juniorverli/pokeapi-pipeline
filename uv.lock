@@ -2791,7 +2791,7 @@ wheels = [
 ]
 
 [[package]]
-name = "pokeapi-lakehouse"
+name = "pokeapi-pipeline"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

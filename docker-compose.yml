@@ -1,4 +1,4 @@
-# Local lakehouse: MinIO (S3-compatible object store) + the ingestion job.
+# Local setup: MinIO (S3-compatible object store) + the ingestion job.
 #
 #   docker compose up -d                 start MinIO and create the bucket
 #   docker compose run --rm ingest       full run (about 1,350 Pokemon, 540 chains)
@@ -7,6 +7,8 @@
 # MinIO console: http://localhost:9001   S3 API: http://localhost:9000
 # Set MINIO_API_PORT / MINIO_CONSOLE_PORT if those host ports are taken.
 # The credentials below are local defaults. Override them with a .env file.
+
+name: pokeapi-pipeline
 
 x-minio-credentials: &minio-credentials
   MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
@@ -36,7 +38,7 @@ services:
     restart: on-failure
     environment:
       MC_HOST_lake: http://${MINIO_ROOT_USER:-minioadmin}:${MINIO_ROOT_PASSWORD:-minioadmin}@minio:9000
-    command: mb --ignore-existing lake/${S3_BUCKET:-pokeapi-lakehouse}
+    command: mb --ignore-existing lake/${S3_BUCKET:-pokeapi-pipeline}
 
   ingest:
     build: .
@@ -45,7 +47,7 @@ services:
       createbucket:
         condition: service_completed_successfully
     environment:
-      DESTINATION__FILESYSTEM__BUCKET_URL: s3://${S3_BUCKET:-pokeapi-lakehouse}
+      DESTINATION__FILESYSTEM__BUCKET_URL: s3://${S3_BUCKET:-pokeapi-pipeline}
       DESTINATION__FILESYSTEM__CREDENTIALS__ENDPOINT_URL: http://minio:9000
       DESTINATION__FILESYSTEM__CREDENTIALS__REGION_NAME: us-east-1
       DESTINATION__FILESYSTEM__CREDENTIALS__AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}

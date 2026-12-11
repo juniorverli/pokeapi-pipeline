@@ -1,6 +1,6 @@
-# pokeapi-lakehouse
+# pokeapi-pipeline
 
-A small lakehouse for the PokéAPI: dlt extracts and normalises the API into Parquet on MinIO, and DuckDB serves it to a notebook.
+A small data pipeline for the PokéAPI: dlt extracts and normalises the API into Parquet on MinIO, and DuckDB queries it from a notebook.
 
 ## Why
 
@@ -16,7 +16,7 @@ flowchart LR
     subgraph ingest["Ingestion (Docker, uv)"]
         dlt["dlt<br/>extract + normalise"]
     end
-    subgraph lake["MinIO (S3)"]
+    subgraph storage["MinIO (S3)"]
         parquet[("Parquet<br/>one folder per table")]
     end
     subgraph query["Query layer (Python)"]
@@ -33,7 +33,7 @@ flowchart LR
 - **Extraction.** dlt's REST client reads each paginated list, and a `@dlt.transformer` fetches the detail document of every item. Requests go through a cached session with retries, and detail calls run in a pool of four threads.
 - **Normalisation.** dlt unnests the JSON into tables: `pokemon`, `pokemon__moves`, `pokemon__moves__version_group_details`, `pokemon__stats`, `pokemon__types`, and so on.
 - **Storage.** The dlt filesystem destination writes Parquet to a MinIO bucket, one folder per table.
-- **Query.** [`lakehouse.py`](src/pokeapi_lakehouse/lakehouse.py) opens DuckDB with `httpfs` configured for MinIO and creates views: `raw.*` for the dlt tables, and a relational model on top (`pokemon`, `types`, `moves`, `stats`, `evolution`, `type_advantage`).
+- **Query.** [`query.py`](src/pokeapi_pipeline/query.py) opens DuckDB with `httpfs` configured for MinIO and creates views: `raw.*` for the dlt tables, and a relational model on top (`pokemon`, `types`, `moves`, `stats`, `evolution`, `type_advantage`).
 - **Presentation.** [`notebooks/pokemon_analysis.ipynb`](notebooks/pokemon_analysis.ipynb) tells the story and answers the questions in SQL.
 
 ## Quickstart
@@ -82,16 +82,16 @@ Answers from the full run committed in the notebook (11 December 2026: 1,351 Pok
 | 7 | Tallest Pokémon, default forms | Eternatus, 20 m |
 | 8 | Heaviest Pokémon, default forms | Cosmoem and Celesteela, 999.9 kg |
 
-Question 5 lists the top seven values, with ties kept (nine rows in the notebook). The full data lake is about 17 MiB of Parquet, of which most is `pokemon__moves__version_group_details` (about 666,000 rows).
+Question 5 lists the top seven values, with ties kept (nine rows in the notebook). The full dataset is about 17 MiB of Parquet, of which most is `pokemon__moves__version_group_details` (about 666,000 rows).
 
 ## Repository layout
 
 ```
 .
-├── src/pokeapi_lakehouse/
+├── src/pokeapi_pipeline/
 │   ├── source.py          dlt source: resources, HTTP session, cleanup maps
 │   ├── ingest.py          pipeline runner and CLI (pokeapi-ingest)
-│   └── lakehouse.py       DuckDB views, evolution SQL, model definitions
+│   └── query.py       DuckDB views, evolution SQL, model definitions
 ├── notebooks/
 │   └── pokemon_analysis.ipynb
 ├── tests/                 unit tests, integration tests, fake PokéAPI, fixtures
@@ -126,7 +126,7 @@ Question 5 lists the top seven values, with ties kept (nine rows in the notebook
 
 **Other limits.**
 - The views are not materialised. DuckDB reads Parquet on every query, which is fine at this size.
-- The notebook's "what the API returns" section calls the API directly, through the cached session. The rest only reads from the lake.
+- The notebook's "what the API returns" section calls the API directly, through the cached session. The rest only reads from object storage.
 - The notebook was executed against MinIO (Podman, not Docker, on the machine where it was built), and CI runs the tests against a MinIO container.
 
 ## Tests

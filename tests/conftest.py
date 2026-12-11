@@ -6,7 +6,7 @@ import uuid
 import pytest
 
 from fake_pokeapi import FakePokeAPI
-from pokeapi_lakehouse.lakehouse import LakehouseConfig
+from pokeapi_pipeline.query import DatasetConfig
 
 AWS_KEY = "testing"
 AWS_SECRET = "testing-secret"
@@ -79,15 +79,15 @@ def s3_bucket(s3_endpoint):
         "region_name": "us-east-1",
     }
 
-    def lakehouse_config(dataset: str = "pokeapi") -> LakehouseConfig:
-        return LakehouseConfig(
+    def dataset_config(dataset: str = "pokeapi") -> DatasetConfig:
+        return DatasetConfig(
             root=f"s3://{bucket}/{dataset}",
             endpoint_url=s3_endpoint["endpoint"],
             access_key_id=s3_endpoint["key"],
             secret_access_key=s3_endpoint["secret"],
         )
 
-    yield f"s3://{bucket}", credentials, lakehouse_config
+    yield f"s3://{bucket}", credentials, dataset_config
 
     # Leave the endpoint clean (matters for a long-lived MinIO).
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):

@@ -10,9 +10,9 @@ from __future__ import annotations
 import dlt
 import pytest
 
-from pokeapi_lakehouse.ingest import run
-from pokeapi_lakehouse.lakehouse import LakehouseConfig, LakehouseError, connect, list_tables
-from pokeapi_lakehouse.source import build_session
+from pokeapi_pipeline.ingest import run
+from pokeapi_pipeline.query import DatasetConfig, QueryError, connect, list_tables
+from pokeapi_pipeline.source import build_session
 
 CHILD_TABLES = {
     "pokemon__moves",
@@ -25,12 +25,12 @@ CHILD_TABLES = {
 
 @pytest.fixture(params=["local", "s3"])
 def lake(request, tmp_path, fake_api):
-    """Returns `ingest(**limits)` and the `LakehouseConfig` it writes to."""
+    """Returns `ingest(**limits)` and the `DatasetConfig` it writes to."""
     pipelines_dir = str(tmp_path / "pipelines")
     if request.param == "local":
         bucket = tmp_path / "bucket"
         destination = dlt.destinations.filesystem(bucket_url=str(bucket))
-        config = LakehouseConfig.from_path(str(bucket / "pokeapi"))
+        config = DatasetConfig.from_path(str(bucket / "pokeapi"))
     else:
         bucket_url, credentials, make_config = request.getfixturevalue("s3_bucket")
         destination = dlt.destinations.filesystem(bucket_url=bucket_url, credentials=credentials)
@@ -164,5 +164,5 @@ def test_transient_server_error_is_retried(lake, fake_api):
 
 
 def test_missing_dataset_gives_a_clear_error(tmp_path):
-    with pytest.raises(LakehouseError, match="Run the ingestion"):
-        connect(LakehouseConfig.from_path(str(tmp_path / "empty")))
+    with pytest.raises(QueryError, match="Run the ingestion"):
+        connect(DatasetConfig.from_path(str(tmp_path / "empty")))

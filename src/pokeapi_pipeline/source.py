@@ -31,7 +31,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 BASE_URL = "https://pokeapi.co/api/v2"
-USER_AGENT = "pokeapi-lakehouse/0.1 (portfolio project; polite client with local cache)"
+USER_AGENT = "pokeapi-pipeline/0.1 (portfolio project; polite client with local cache)"
 PAGE_SIZE = 100
 
 # Top-level keys of /pokemon/{id} that are large and not used downstream.
@@ -137,7 +137,7 @@ def slim_evolution_chain(item: dict[str, Any]) -> dict[str, Any]:
     Each detail has ~20 trigger conditions (item, gender, location, ...) and
     most are null. Without pruning dlt would try to infer a column for every
     one of them and warn about the all-null ones. The chain structure itself
-    is left untouched; it is flattened with SQL (see `lakehouse.py`).
+    is left untouched; it is flattened with SQL (see `query.py`).
     """
 
     def walk(link: dict[str, Any]) -> dict[str, Any]:

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pokeapi_lakehouse.source import BASE_URL, build_session
+from pokeapi_pipeline.source import BASE_URL, build_session
 
 # Bulbasaur line, Pikachu line (with baby), Eevee and its branching evolutions,
 # plus a few ice types for the notebook questions.

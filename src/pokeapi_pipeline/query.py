@@ -26,7 +26,7 @@ EVOLUTION_TABLE = "evolution_chain"
 EVOLUTION_NODE = "evolution_chain__chain"
 
 
-class LakehouseError(RuntimeError):
+class QueryError(RuntimeError):
     """Raised when the Parquet dataset is missing or incomplete."""
 
 
@@ -36,10 +36,10 @@ def _lit(value: str) -> str:
 
 
 @dataclass(frozen=True)
-class LakehouseConfig:
+class DatasetConfig:
     """Where the Parquet dataset lives.
 
-    ``root`` is the dataset folder, e.g. ``s3://pokeapi-lakehouse/pokeapi`` or
+    ``root`` is the dataset folder, e.g. ``s3://pokeapi-pipeline/pokeapi`` or
     ``/data/pokeapi``. S3 settings are only used for ``s3://`` roots.
     """
 
@@ -54,11 +54,11 @@ class LakehouseConfig:
         return self.root.startswith(("s3://", "s3a://"))
 
     @classmethod
-    def from_path(cls, path: str) -> LakehouseConfig:
+    def from_path(cls, path: str) -> DatasetConfig:
         return cls(root=str(path).removeprefix("file://").rstrip("/"))
 
     @classmethod
-    def from_dlt(cls, dataset_name: str = DEFAULT_DATASET) -> LakehouseConfig:
+    def from_dlt(cls, dataset_name: str = DEFAULT_DATASET) -> DatasetConfig:
         """Reuse the ingestion settings (``.dlt/*.toml`` or environment).
 
         One configuration for both sides: whatever dlt writes to is what
@@ -83,7 +83,7 @@ class LakehouseConfig:
         )
 
 
-def _configure_s3(con: duckdb.DuckDBPyConnection, cfg: LakehouseConfig) -> None:
+def _configure_s3(con: duckdb.DuckDBPyConnection, cfg: DatasetConfig) -> None:
     con.execute("INSTALL httpfs")
     con.execute("LOAD httpfs")
     options = [
@@ -102,7 +102,7 @@ def _configure_s3(con: duckdb.DuckDBPyConnection, cfg: LakehouseConfig) -> None:
     con.execute(f"CREATE OR REPLACE SECRET pokeapi_s3 ({', '.join(options)})")
 
 
-def list_tables(con: duckdb.DuckDBPyConnection, cfg: LakehouseConfig) -> list[str]:
+def list_tables(con: duckdb.DuckDBPyConnection, cfg: DatasetConfig) -> list[str]:
     """Names of the dlt tables that have Parquet files under ``cfg.root``."""
     files = con.execute(f"SELECT file FROM glob({_lit(cfg.root + '/*/*.parquet')})").fetchall()
     return sorted({row[0].rsplit("/", 2)[-2] for row in files})
@@ -196,11 +196,11 @@ EVOLUTION_SQL = """
 """
 
 
-def create_views(con: duckdb.DuckDBPyConnection, cfg: LakehouseConfig) -> list[str]:
+def create_views(con: duckdb.DuckDBPyConnection, cfg: DatasetConfig) -> list[str]:
     """Create ``raw.*`` and model views. Returns the dlt table names found."""
     tables = list_tables(con, cfg)
     if "pokemon" not in tables:
-        raise LakehouseError(
+        raise QueryError(
             f"No Parquet tables found under {cfg.root}. Run the ingestion first "
             "(`uv run pokeapi-ingest`)."
         )
@@ -217,9 +217,9 @@ def create_views(con: duckdb.DuckDBPyConnection, cfg: LakehouseConfig) -> list[s
     return tables
 
 
-def connect(config: LakehouseConfig | None = None) -> duckdb.DuckDBPyConnection:
-    """Open an in-memory DuckDB connection with the lakehouse views."""
-    cfg = config or LakehouseConfig.from_dlt()
+def connect(config: DatasetConfig | None = None) -> duckdb.DuckDBPyConnection:
+    """Open an in-memory DuckDB connection with the model views."""
+    cfg = config or DatasetConfig.from_dlt()
     con = duckdb.connect()
     if cfg.is_s3:
         _configure_s3(con, cfg)

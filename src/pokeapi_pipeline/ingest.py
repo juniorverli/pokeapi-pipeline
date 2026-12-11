@@ -19,7 +19,7 @@ from collections.abc import Sequence
 import dlt
 import requests
 
-from pokeapi_lakehouse.source import BASE_URL, pokeapi_source
+from pokeapi_pipeline.source import BASE_URL, pokeapi_source
 
 DATASET_NAME = "pokeapi"
 
@@ -48,7 +48,7 @@ def run(
 ):
     """Extract, normalise and load. Returns dlt's ``LoadInfo``."""
     pipeline = dlt.pipeline(
-        pipeline_name="pokeapi_lakehouse",
+        pipeline_name="pokeapi_pipeline",
         destination=destination or "filesystem",
         dataset_name=dataset_name,
         pipelines_dir=pipelines_dir,
