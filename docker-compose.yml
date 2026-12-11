@@ -1,0 +1,61 @@
+# Local setup: MinIO (S3-compatible object store) + the ingestion job.
+#
+#   docker compose up -d                 start MinIO and create the bucket
+#   docker compose run --rm ingest       full run (about 1,350 Pokemon, 540 chains)
+#   POKEAPI_LIMIT=20 docker compose run --rm ingest    small subset
+#
+# MinIO console: http://localhost:9001   S3 API: http://localhost:9000
+# Set MINIO_API_PORT / MINIO_CONSOLE_PORT if those host ports are taken.
+# The credentials below are local defaults. Override them with a .env file.
+
+name: pokeapi-pipeline
+
+x-minio-credentials: &minio-credentials
+  MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+
+services:
+  minio:
+    # The upstream minio/minio images are no longer published; this is the
+    # Chainguard build of MinIO from source (it only offers a `latest` tag).
+    image: cgr.dev/chainguard/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      <<: *minio-credentials
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+
+  # One-shot: create the bucket, then exit. The image has no shell, so the mc
+  # alias is passed through MC_HOST_<alias>; `on-failure` retries until MinIO
+  # accepts connections.
+  createbucket:
+    image: cgr.dev/chainguard/minio-client:latest
+    depends_on:
+      - minio
+    restart: on-failure
+    environment:
+      MC_HOST_lake: http://${MINIO_ROOT_USER:-minioadmin}:${MINIO_ROOT_PASSWORD:-minioadmin}@minio:9000
+    command: mb --ignore-existing lake/${S3_BUCKET:-pokeapi-pipeline}
+
+  ingest:
+    build: .
+    profiles: ["ingest"]  # not started by `up`; run it explicitly
+    depends_on:
+      createbucket:
+        condition: service_completed_successfully
+    environment:
+      DESTINATION__FILESYSTEM__BUCKET_URL: s3://${S3_BUCKET:-pokeapi-pipeline}
+      DESTINATION__FILESYSTEM__CREDENTIALS__ENDPOINT_URL: http://minio:9000
+      DESTINATION__FILESYSTEM__CREDENTIALS__REGION_NAME: us-east-1
+      DESTINATION__FILESYSTEM__CREDENTIALS__AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      DESTINATION__FILESYSTEM__CREDENTIALS__AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      POKEAPI_LIMIT: ${POKEAPI_LIMIT:-}
+    volumes:
+      - pokeapi-cache:/cache  # HTTP response cache: reruns do not hit the API again
+
+volumes:
+  minio-data:
+  pokeapi-cache:

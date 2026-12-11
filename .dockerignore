@@ -1,0 +1,10 @@
+.git
+.venv
+.cache
+.dlt/secrets.toml
+.env
+__pycache__
+.pytest_cache
+notebooks
+legacy
+tests
