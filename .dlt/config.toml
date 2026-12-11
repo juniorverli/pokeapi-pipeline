@@ -1,0 +1,12 @@
+# Non-secret dlt configuration.
+# dlt treats the whole `credentials` section as secret, so the S3 endpoint and
+# keys live in .dlt/secrets.toml (git-ignored; copy .dlt/secrets.toml.example)
+# or in DESTINATION__FILESYSTEM__CREDENTIALS__* environment variables.
+
+[extract]
+# Detail requests run in a small thread pool. Keep it low: PokeAPI is a
+# free public service.
+workers = 4
+
+[destination.filesystem]
+bucket_url = "s3://pokeapi-lakehouse"
